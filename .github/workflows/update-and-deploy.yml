@@ -65,13 +65,15 @@ jobs:
           commit || exit 0
           git push origin HEAD:main
 
-  deploy:
+  # Upload and deploy are separate jobs. In one job, deploy-pages looks for the
+  # artifact a fraction of a second after the upload and sometimes doesn't see
+  # it yet ("No artifacts named github-pages"). Re-running that job then
+  # uploads a second copy and fails on "Multiple artifacts". Split, the deploy
+  # starts seconds later, and "Re-run failed jobs" reuses the one artifact.
+  build:
     needs: update
-    if: always() && (needs.update.result == 'success' || needs.update.result == 'skipped')
+    if: ${{ !cancelled() && (needs.update.result == 'success' || needs.update.result == 'skipped') }}
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -85,5 +87,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+
+  deploy:
+    needs: build
+    # Without this, a skipped update job (code pushes) would skip deploy too,
+    # since the default condition looks at every job up the chain.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
